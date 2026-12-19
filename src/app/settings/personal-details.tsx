@@ -25,6 +25,7 @@ import {
   SettingsSection,
   settingsStyles,
 } from '@/components/settings-ui';
+import { WebDateOverlay } from '@/components/web-date-overlay';
 import { PANDAN, WARM_BEIGE } from '@/constants/brand';
 import { saveNutritionTargets } from '@/lib/nutrition-targets';
 import {
@@ -312,7 +313,15 @@ export default function PersonalDetailsScreen() {
       </ScrollView>
 
       {showDatePicker ? (
-        Platform.OS === 'ios' ? (
+        Platform.OS === 'web' ? (
+          <WebDateOverlay
+            value={dob}
+            maximumDate={new Date()}
+            doneLabel={t('done')}
+            onChange={commitDob}
+            onClose={() => setShowDatePicker(false)}
+          />
+        ) : Platform.OS === 'ios' ? (
           <View style={[styles.iosPickerSheet, { paddingBottom: Math.max(insets.bottom, 12) }]}>
             <View style={styles.iosPickerToolbar}>
               <Pressable onPress={() => setShowDatePicker(false)} hitSlop={12}>

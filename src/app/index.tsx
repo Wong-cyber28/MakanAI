@@ -31,6 +31,7 @@ import ViewShot, { type ViewShotRef } from 'react-native-view-shot';
 import { PANDAN, WARM_BEIGE } from '@/constants/brand';
 import { useUploadTask, removeMealImage } from '@/context/UploadTaskContext';
 import { EditMealForm, type EditableMealValues } from '@/components/edit-meal-form';
+import { WebDateOverlay } from '@/components/web-date-overlay';
 import { DEFAULT_NUTRITION_TARGETS, loadNutritionTargets } from '@/lib/nutrition-targets';
 import { requestFixMeal } from '@/lib/pending-meal-photo';
 import { getCurrentUserId } from '@/lib/session-user';
@@ -272,6 +273,15 @@ function missingColumn(
     return false;
   }
   return new RegExp(column, 'i').test(`${error.message ?? ''} ${error.details ?? ''} ${error.hint ?? ''}`);
+}
+
+function isJwtClockError(error: { message?: string; code?: string; details?: string } | null) {
+  if (!error) {
+    return false;
+  }
+  return /PGRST303|JWT issued at future/i.test(
+    `${error.message ?? ''} ${error.code ?? ''} ${error.details ?? ''}`
+  );
 }
 
 function readExtraNote(meal: MealLog | null | undefined): string {
@@ -733,7 +743,7 @@ export default function HomeScreen() {
           return;
         }
 
-        const [dayResult, daysResult] = await Promise.all([
+        let [dayResult, daysResult] = await Promise.all([
           supabase
             .from('meal_logs')
             .select(MEAL_COLUMNS)
@@ -746,6 +756,30 @@ export default function HomeScreen() {
 
         if (ignore) {
           return;
+        }
+
+        const retryDay = isJwtClockError(dayResult.error);
+        const retryDays = isJwtClockError(daysResult.error);
+        if (retryDay || retryDays) {
+          await supabase.auth.refreshSession();
+          if (ignore) {
+            return;
+          }
+          if (retryDay) {
+            dayResult = await supabase
+              .from('meal_logs')
+              .select(MEAL_COLUMNS)
+              .eq('user_id', userId)
+              .gte('created_at', start)
+              .lt('created_at', end)
+              .order('created_at', { ascending: false });
+          }
+          if (retryDays) {
+            daysResult = await supabase.from('meal_logs').select('created_at').eq('user_id', userId);
+          }
+          if (ignore) {
+            return;
+          }
         }
 
           const dayRows =
@@ -1188,7 +1222,15 @@ export default function HomeScreen() {
       </BottomSheetModal>
 
       {showDatePicker ? (
-        Platform.OS === 'ios' ? (
+        Platform.OS === 'web' ? (
+          <WebDateOverlay
+            value={selectedDate}
+            maximumDate={new Date()}
+            doneLabel={t('done')}
+            onChange={commitSelectedDate}
+            onClose={() => setShowDatePicker(false)}
+          />
+        ) : Platform.OS === 'ios' ? (
           <View style={[styles.iosPickerSheet, { paddingBottom: Math.max(insets.bottom, 12) }]}>
             <View style={styles.iosPickerToolbar}>
               <Pressable onPress={() => setShowDatePicker(false)} hitSlop={12}>

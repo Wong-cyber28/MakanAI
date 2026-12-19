@@ -489,10 +489,13 @@ export function UploadTaskProvider({ children }: { children: ReactNode }) {
 
       progressTimerRef.current = setInterval(() => {
         setProcessProgress((current) => {
-          if (current >= 80) {
-            return 80;
+          if (current >= 94) {
+            return 94;
           }
-          return Math.min(80, current + 3);
+          if (current >= 80) {
+            return current + 1;
+          }
+          return current + 3;
         });
       }, 420);
 

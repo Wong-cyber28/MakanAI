@@ -1,10 +1,14 @@
+import DateTimePicker, {
+  type DateTimePickerEvent,
+} from '@react-native-community/datetimepicker';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CARD_SHADOW } from '@/components/settings-ui';
+import { WebDateOverlay } from '@/components/web-date-overlay';
 import { PANDAN, WARM_BEIGE } from '@/constants/brand';
 import { supabase } from '../../lib/supabase';
 import { getCurrentUserId } from '@/lib/session-user';
@@ -104,10 +108,10 @@ function hideCrowdedLastLabel(bars: HistoryBar[]) {
   return bars;
 }
 
-async function fetchAndProcessHistoryData() {
-  const today = startOfLocalDay(new Date());
-  const startDate = shiftDays(today, -(HISTORY_DAYS - 1));
-  const consecutiveDates = buildConsecutiveDates(today, HISTORY_DAYS);
+async function fetchAndProcessHistoryData(endDate: Date) {
+  const last = startOfLocalDay(endDate);
+  const startDate = shiftDays(last, -(HISTORY_DAYS - 1));
+  const consecutiveDates = buildConsecutiveDates(last, HISTORY_DAYS);
 
   const userId = await getCurrentUserId();
   if (!userId) {
@@ -178,6 +182,9 @@ export default function HistoryScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  const [anchorDate, setAnchorDate] = useState(() => startOfLocalDay(new Date()));
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const highlightPickedDayRef = useRef(false);
 
   const maxWeekOffset = Math.min(0, WEEK_DAYS - monthData.length);
 
@@ -206,12 +213,19 @@ export default function HistoryScreen() {
       setIsLoading(true);
       setLoadError(false);
 
-      void fetchAndProcessHistoryData()
+      void fetchAndProcessHistoryData(anchorDate)
         .then((result) => {
           if (ignore) {
             return;
           }
           setMonthData(result.processedMonthData);
+          if (highlightPickedDayRef.current) {
+            highlightPickedDayRef.current = false;
+            const count = result.processedMonthData.length;
+            setSelectedIndex(
+              count === 0 ? null : viewMode === 'week' ? Math.min(WEEK_DAYS, count) - 1 : count - 1
+            );
+          }
           setLoadError(false);
           setIsLoading(false);
         })
@@ -226,7 +240,7 @@ export default function HistoryScreen() {
       return () => {
         ignore = true;
       };
-    }, [retryKey])
+    }, [retryKey, anchorDate])
   );
   const barWidth = viewMode === 'week' ? 20 : 6;
   const barSpacing = viewMode === 'week' ? 14 : 4;
@@ -256,6 +270,43 @@ export default function HistoryScreen() {
     setShowDropdown(false);
     resetSelection();
   };
+
+  const commitAnchorDate = useCallback((next: Date) => {
+    const today = startOfLocalDay(new Date());
+    const clamped = startOfLocalDay(next) > today ? today : startOfLocalDay(next);
+    setShowDropdown(false);
+    setShowDatePicker(false);
+    setWeekOffset(0);
+
+    if (localDayStamp(clamped) === localDayStamp(anchorDate)) {
+      const count = monthData.length;
+      setSelectedIndex(
+        count === 0 ? null : viewMode === 'week' ? Math.min(WEEK_DAYS, count) - 1 : count - 1
+      );
+      return;
+    }
+
+    highlightPickedDayRef.current = true;
+    setAnchorDate(clamped);
+  }, [anchorDate, monthData.length, viewMode]);
+
+  const handleHistoryDateChange = useCallback(
+    (event: DateTimePickerEvent, nextDate?: Date) => {
+      if (event.type === 'dismissed') {
+        setShowDatePicker(false);
+        return;
+      }
+
+      if (nextDate) {
+        commitAnchorDate(nextDate);
+      }
+
+      if (Platform.OS === 'android' && event.type === 'set') {
+        setShowDatePicker(false);
+      }
+    },
+    [commitAnchorDate]
+  );
 
   return (
     <View style={styles.screen}>
@@ -330,9 +381,17 @@ export default function HistoryScreen() {
               style={({ pressed }) => pressed && styles.pressed}>
               <Text style={[styles.rangeArrow, !canGoBack && styles.rangeArrowMuted]}>◄</Text>
             </Pressable>
-            <Text style={styles.rangeLabel}>
-              {rangeStart && rangeEnd ? `${rangeStart} - ${rangeEnd}` : '—'}
-            </Text>
+            <Pressable
+              onPress={() => {
+                setShowDropdown(false);
+                setShowDatePicker(true);
+              }}
+              hitSlop={8}
+              style={({ pressed }) => [styles.rangeLabelTap, pressed && styles.pressed]}>
+              <Text style={styles.rangeLabel}>
+                {rangeStart && rangeEnd ? `${rangeStart} - ${rangeEnd}` : '—'}
+              </Text>
+            </Pressable>
             <Pressable
               disabled={!canGoForward}
               onPress={() => shiftRange(1)}
@@ -432,6 +491,41 @@ export default function HistoryScreen() {
           )}
         </View>
       </ScrollView>
+
+      {showDatePicker ? (
+        Platform.OS === 'web' ? (
+          <WebDateOverlay
+            value={anchorDate}
+            maximumDate={new Date()}
+            doneLabel={t('done')}
+            onChange={commitAnchorDate}
+            onClose={() => setShowDatePicker(false)}
+          />
+        ) : Platform.OS === 'ios' ? (
+          <View style={[styles.iosPickerSheet, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+            <View style={styles.iosPickerToolbar}>
+              <Pressable onPress={() => setShowDatePicker(false)} hitSlop={12}>
+                <Text style={styles.iosPickerDone}>{t('done')}</Text>
+              </Pressable>
+            </View>
+            <DateTimePicker
+              value={anchorDate}
+              mode="date"
+              display="spinner"
+              maximumDate={new Date()}
+              onChange={handleHistoryDateChange}
+            />
+          </View>
+        ) : (
+          <DateTimePicker
+            value={anchorDate}
+            mode="date"
+            display="spinner"
+            maximumDate={new Date()}
+            onChange={handleHistoryDateChange}
+          />
+        )
+      ) : null}
     </View>
   );
 }
@@ -544,10 +638,30 @@ const styles = StyleSheet.create({
   rangeArrowMuted: {
     color: '#E4DDD4',
   },
+  rangeLabelTap: {
+    flex: 1,
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
   rangeLabel: {
     color: '#2C2A26',
     fontSize: 15,
     fontWeight: '500',
+  },
+  iosPickerSheet: {
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+  },
+  iosPickerToolbar: {
+    alignItems: 'flex-end',
+    paddingHorizontal: 20,
+    paddingTop: 10,
+  },
+  iosPickerDone: {
+    color: PANDAN,
+    fontSize: 16,
+    fontWeight: '600',
   },
   chartCard: {
     backgroundColor: '#FFFFFF',
