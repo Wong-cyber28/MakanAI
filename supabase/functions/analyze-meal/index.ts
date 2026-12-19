@@ -118,10 +118,21 @@ serve(async (req) => {
     }
 
     const payload = await readJsonBody(req, MAX_BODY_BYTES);
-    const { imageBase64, userContext } = (payload ?? {}) as {
+    const { imageBase64, userContext, language } = (payload ?? {}) as {
       imageBase64?: unknown;
       userContext?: unknown;
+      language?: unknown;
     };
+
+    const languageNames: Record<string, string> = {
+      en: "English",
+      zh: "Chinese",
+      ms: "Malay",
+      ko: "Korean",
+    };
+    const languageCode =
+      typeof language === "string" && languageNames[language] ? language : "en";
+    const languageName = languageNames[languageCode];
 
     if (typeof imageBase64 !== "string" || !imageBase64) {
       return jsonResponse({ error: "Missing imageBase64 in request body." }, 400);
@@ -156,10 +167,16 @@ If the image is not edible food or drink (a person, room, receipt, animal, scene
 INGREDIENT BREAKDOWN (CRITICAL):
 If the food is a complex meal (e.g., a lunch tray, economy rice, burger meal), break down the main components into the "ingredients" array, where each object has "name" (string) and "calories" (number). If the food is a single item, a pre-packaged snack, or a beverage, the "ingredients" array MUST be completely empty ([]).
 
+LANGUAGE (CRITICAL):
+Write dish_name and every ingredient name in ${languageName}.
+You may keep a well-known Malaysian local name, then add the name in ${languageName}.
+Do not add Chinese unless the requested language is Chinese.
+If the image is not food, keep dish_name exactly "No food detected".
+
 Output MUST be strictly valid JSON matching this schema:
 {
   "isFood": true,
-  "dish_name": "string (Local name + English/Chinese)",
+  "dish_name": "string (local name + ${languageName})",
   "total_calories": number,
   "protein": number,
   "carbs": number,

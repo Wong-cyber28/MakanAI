@@ -1,16 +1,9 @@
 import { Stack, useNavigation, useSegments } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { WARM_BEIGE } from '@/constants/brand';
-
-const TAB_BAR_STYLE = {
-  backgroundColor: WARM_BEIGE,
-  borderTopWidth: 0,
-  elevation: 0,
-  shadowOpacity: 0,
-  height: 72,
-};
 
 const NESTED_SETTINGS_ROUTES = [
   'personal-details',
@@ -22,18 +15,30 @@ export default function SettingsLayout() {
   const { t } = useTranslation();
   const segments = useSegments();
   const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
   const isNested = NESTED_SETTINGS_ROUTES.some((route) => segments.includes(route));
+  const tabBarStyle = useMemo(
+    () => ({
+      backgroundColor: WARM_BEIGE,
+      borderTopWidth: 0,
+      elevation: 0,
+      shadowOpacity: 0,
+      height: 72 + insets.bottom,
+      paddingBottom: insets.bottom,
+    }),
+    [insets.bottom]
+  );
 
   useEffect(() => {
     const parent = navigation.getParent();
     parent?.setOptions({
-      tabBarStyle: isNested ? { display: 'none' } : TAB_BAR_STYLE,
+      tabBarStyle: isNested ? { display: 'none' } : tabBarStyle,
     });
 
     return () => {
-      parent?.setOptions({ tabBarStyle: TAB_BAR_STYLE });
+      parent?.setOptions({ tabBarStyle });
     };
-  }, [isNested, navigation]);
+  }, [isNested, navigation, tabBarStyle]);
 
   return (
     <Stack

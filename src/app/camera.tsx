@@ -1,4 +1,5 @@
 import { CameraView, useCameraPermissions } from 'expo-camera';
+import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useRef, useState } from 'react';
@@ -6,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
   Alert,
+  BackHandler,
   Image,
   Keyboard,
   KeyboardAvoidingView,
@@ -147,16 +149,67 @@ export default function CameraScreen() {
     router.replace('/');
   }, [router]);
 
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== 'android') {
+        return;
+      }
+
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        goHome();
+        return true;
+      });
+
+      return () => {
+        subscription.remove();
+      };
+    }, [goHome])
+  );
+
   const handleRetake = useCallback(() => {
     captureEvent('photo_retaken', { source: sourceRef.current });
     Keyboard.dismiss();
     capturingRef.current = false;
     sendingRef.current = false;
     setIsCapturing(false);
+
+    if (sourceRef.current === 'gallery') {
+      void (async () => {
+        const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!permission.granted) {
+          Alert.alert(t('photoPermissionTitle'), t('galleryPermissionHint'));
+          return;
+        }
+
+        const result = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          allowsEditing: false,
+          quality: 0.7,
+          base64: true,
+        });
+
+        if (result.canceled) {
+          return;
+        }
+
+        const asset = result.assets[0];
+        const uri = asset?.uri;
+        const base64 = asset?.base64;
+        if (!uri || !base64) {
+          Alert.alert(t('captureFailed'), t('captureFailedHint'));
+          return;
+        }
+
+        setCapturedPhoto({ uri, base64 });
+        setExtraPrompt('');
+      })();
+      return;
+    }
+
     setCapturedPhoto(null);
     setExtraPrompt('');
     sourceRef.current = 'camera';
-  }, []);
+  }, [t]);
 
   const handleSend = useCallback(() => {
     if (!capturedPhoto || sendingRef.current) {

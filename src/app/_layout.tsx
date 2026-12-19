@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AddMealSheet } from '@/components/add-meal-sheet';
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
@@ -106,12 +107,34 @@ function CameraFab({
   );
 }
 
+function isInvalidSessionError(error: { name?: string; status?: number; message?: string } | null) {
+  if (!error) {
+    return false;
+  }
+  if (error.name === 'AuthRetryableFetchError') {
+    return false;
+  }
+  if (error.status === 401 || error.status === 403) {
+    return true;
+  }
+  return /invalid|expired|jwt|session missing|refresh token/i.test(error.message ?? '');
+}
+
 export default function RootLayout() {
   const { t } = useTranslation();
+  const insets = useSafeAreaInsets();
   const addMealSheetRef = useRef<BottomSheetModal>(null);
   const [authReady, setAuthReady] = useState(false);
   const [isSignedIn, setIsSignedIn] = useState(false);
   const [sessionUserId, setSessionUserId] = useState<string | null>(null);
+  const tabBarStyle = {
+    backgroundColor: WARM_BEIGE,
+    borderTopWidth: 0,
+    elevation: 0,
+    shadowOpacity: 0,
+    height: 72 + insets.bottom,
+    paddingBottom: insets.bottom,
+  };
 
   useEffect(() => {
     let ignore = false;
@@ -121,16 +144,35 @@ export default function RootLayout() {
       setSessionUserId(session?.user?.id ?? null);
     };
 
-    void supabase.auth.getSession().then(({ data }) => {
+    void (async () => {
+      let session: { user?: { id?: string } | null } | null = null;
+
+      try {
+        const { data } = await supabase.auth.getSession();
+        session = data.session;
+
+        if (session) {
+          try {
+            const { data: userData, error } = await supabase.auth.getUser();
+            if (userData.user) {
+              session = { ...session, user: userData.user };
+            } else if (isInvalidSessionError(error)) {
+              await supabase.auth.signOut();
+              session = null;
+            }
+          } catch {
+            // Keep the cached session when the network check fails.
+          }
+        }
+      } catch {
+        session = null;
+      }
+
       if (!ignore) {
-        applySession(data.session);
+        applySession(session);
         setAuthReady(true);
       }
-    }).catch(() => {
-      if (!ignore) {
-        setAuthReady(true);
-      }
-    });
+    })();
 
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
       applySession(session);
@@ -171,19 +213,14 @@ export default function RootLayout() {
         <AnimatedSplashOverlay />
         <UploadTaskProvider key={sessionUserId ?? 'signed-out'}>
           <View style={styles.root}>
+            {authReady && isSignedIn ? (
             <Tabs
             screenOptions={{
               headerShown: false,
               tabBarShowLabel: false,
               tabBarActiveTintColor: PANDAN,
               tabBarInactiveTintColor: MUTED_ICON,
-              tabBarStyle: {
-                backgroundColor: WARM_BEIGE,
-                borderTopWidth: 0,
-                elevation: 0,
-                shadowOpacity: 0,
-                height: 72,
-              },
+              tabBarStyle,
             }}>
             <Tabs.Screen
               name="index"
@@ -234,8 +271,11 @@ export default function RootLayout() {
               }}
             />
           </Tabs>
+            ) : (
+              <View style={[styles.root, styles.authHold]} />
+            )}
           </View>
-          <AddMealSheet sheetRef={addMealSheetRef} />
+          {isSignedIn ? <AddMealSheet sheetRef={addMealSheetRef} /> : null}
         </UploadTaskProvider>
         <Modal
           visible={authReady && !isSignedIn}
@@ -254,6 +294,9 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+  },
+  authHold: {
+    backgroundColor: WARM_BEIGE,
   },
   fabWrap: {
     top: -18,

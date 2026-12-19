@@ -30,6 +30,7 @@ import { PANDAN, WARM_BEIGE } from '@/constants/brand';
 import { saveNutritionTargets } from '@/lib/nutrition-targets';
 import {
   ACTIVITY_LEVELS,
+  ageFromDob,
   dateFromDob,
   DEFAULT_PROFILE,
   dobFromDate,
@@ -87,18 +88,15 @@ const GOAL_CALORIE_SHIFT: Record<PrimaryGoal, number> = {
   'Build muscle': 300,
 };
 
-function yearsFromDob(dob: Date): number {
-  const today = new Date();
-  let age = today.getFullYear() - dob.getFullYear();
-  const monthDiff = today.getMonth() - dob.getMonth();
-  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dob.getDate())) {
-    age -= 1;
-  }
-  return age;
-}
-
 function isUsableNumber(value: number) {
   return Number.isFinite(value) && value > 0;
+}
+
+function defaultDobPickerDate() {
+  const date = new Date();
+  date.setFullYear(date.getFullYear() - 18);
+  date.setHours(0, 0, 0, 0);
+  return date;
 }
 
 export default function PersonalDetailsScreen() {
@@ -106,15 +104,16 @@ export default function PersonalDetailsScreen() {
   const router = useRouter();
   const { t } = useTranslation();
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
-  const [dob, setDob] = useState(() => dateFromDob(DEFAULT_PROFILE.dob));
+  const [dob, setDob] = useState(() => defaultDobPickerDate());
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [picker, setPicker] = useState<PickerKind | null>(null);
+  const hasDob = Boolean(profile.dob.trim());
 
   useFocusEffect(
     useCallback(() => {
       void loadUserProfile().then((next) => {
         setProfile(next);
-        setDob(dateFromDob(next.dob));
+        setDob(next.dob.trim() ? dateFromDob(next.dob) : defaultDobPickerDate());
       });
     }, [])
   );
@@ -195,9 +194,9 @@ export default function PersonalDetailsScreen() {
 
     const height = Number(profile.height);
     const weight = Number(profile.weight);
-    const age = yearsFromDob(dob);
+    const age = ageFromDob(profile.dob);
 
-    if (!isUsableNumber(height) || !isUsableNumber(weight) || !isUsableNumber(age) || age >= 120) {
+    if (!isUsableNumber(height) || !isUsableNumber(weight) || age === null) {
       Alert.alert(t('almostThere'), t('fillHeightWeightDob'));
       return;
     }
@@ -221,7 +220,7 @@ export default function PersonalDetailsScreen() {
     }
 
     try {
-      await saveUserProfile({ ...profile, dob: dobFromDate(dob) });
+      await saveUserProfile({ ...profile, dob: profile.dob });
       await saveNutritionTargets({
         calories: targetCalories,
         protein,
@@ -236,7 +235,7 @@ export default function PersonalDetailsScreen() {
       console.error('保存营养目标失败', error);
       Alert.alert(t('saveFailed'), t('saveFailed'));
     }
-  }, [dob, profile, router, t]);
+  }, [profile, router, t]);
 
   return (
     <KeyboardAvoidingView
@@ -276,10 +275,15 @@ export default function PersonalDetailsScreen() {
               activeOpacity={0.7}
               onPress={() => {
                 Keyboard.dismiss();
+                if (!hasDob) {
+                  setDob(defaultDobPickerDate());
+                }
                 setShowDatePicker(true);
               }}
               style={styles.dobTap}>
-              <Text style={settingsStyles.rowValue}>{formatDobDisplay(dob)}</Text>
+              <Text style={settingsStyles.rowValue}>
+                {hasDob ? formatDobDisplay(dob) : t('addBirthday')}
+              </Text>
               <Text style={settingsStyles.chevron}>›</Text>
             </TouchableOpacity>
           </SettingsRow>
@@ -324,7 +328,14 @@ export default function PersonalDetailsScreen() {
         ) : Platform.OS === 'ios' ? (
           <View style={[styles.iosPickerSheet, { paddingBottom: Math.max(insets.bottom, 12) }]}>
             <View style={styles.iosPickerToolbar}>
-              <Pressable onPress={() => setShowDatePicker(false)} hitSlop={12}>
+              <Pressable
+                onPress={() => {
+                  if (!hasDob) {
+                    commitDob(dob);
+                  }
+                  setShowDatePicker(false);
+                }}
+                hitSlop={12}>
                 <Text style={styles.iosPickerDone}>{t('done')}</Text>
               </Pressable>
             </View>

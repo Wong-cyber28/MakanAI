@@ -59,14 +59,14 @@ export function WebDateOverlay({ value, maximumDate, doneLabel, onChange, onClos
 
 const styles = StyleSheet.create({
   root: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     zIndex: 50,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
   },
   backdrop: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     backgroundColor: 'rgba(28, 25, 22, 0.28)',
   },
   card: {

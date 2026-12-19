@@ -8,9 +8,9 @@ import {
 import { useRouter } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { SymbolView } from 'expo-symbols';
-import { useCallback, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, BackHandler, Platform, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PANDAN, WARM_BEIGE } from '@/constants/brand';
@@ -39,16 +39,36 @@ export function AddMealSheet({ sheetRef }: Props) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { isProcessing } = useUploadTask();
+  const sheetOpenRef = useRef(false);
 
   const dismiss = useCallback(() => {
     sheetRef.current?.dismiss();
   }, [sheetRef]);
 
   const handleSheetChange = useCallback((index: number) => {
+    sheetOpenRef.current = index >= 0;
     if (index >= 0) {
       captureEvent('add_meal_opened');
     }
   }, []);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') {
+      return;
+    }
+
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!sheetOpenRef.current) {
+        return false;
+      }
+      dismiss();
+      return true;
+    });
+
+    return () => {
+      subscription.remove();
+    };
+  }, [dismiss]);
 
   const handleTakePhoto = useCallback(() => {
     if (isProcessing) {
@@ -105,12 +125,16 @@ export function AddMealSheet({ sheetRef }: Props) {
       ref={sheetRef}
       enableDynamicSizing
       enablePanDownToClose
+      bottomInset={insets.bottom}
       onChange={handleSheetChange}
+      onDismiss={() => {
+        sheetOpenRef.current = false;
+      }}
       backdropComponent={renderBackdrop}
       backgroundStyle={styles.sheetBackground}
       handleIndicatorStyle={styles.handle}>
       <BottomSheetView
-        style={[styles.content, { paddingBottom: Math.max(insets.bottom, 16) + 8 }]}>
+        style={[styles.content, { paddingBottom: 24 }]}>
         <Text style={styles.title}>{t('addMeal')}</Text>
 
         <TouchableOpacity

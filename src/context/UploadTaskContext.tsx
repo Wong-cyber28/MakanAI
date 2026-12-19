@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { Alert, Platform } from 'react-native';
 
-import i18n from '@/locales/i18n';
+import i18n, { getAppLanguage } from '@/locales/i18n';
 import { captureEvent } from '@/lib/analytics';
 import type { MealIngredient, MealLog } from '../../types/supabase';
 import { SUPABASE_ANON_KEY, SUPABASE_URL, supabase } from '../lib/supabase';
@@ -400,6 +400,7 @@ async function analyzeMeal(base64Data: string, extraPrompt?: string): Promise<Me
     body: JSON.stringify({
       imageBase64: base64Data,
       userContext,
+      language: getAppLanguage(),
     }),
   });
 

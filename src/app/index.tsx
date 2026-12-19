@@ -15,6 +15,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useTranslation } from 'react-i18next';
 import {
     Alert,
+    BackHandler,
     Platform,
     Pressable,
     SectionList,
@@ -538,6 +539,9 @@ export default function HomeScreen() {
               setTodayProtein(totals.protein);
               setTodayCarbs(totals.carbs);
               setTodayFat(totals.fat);
+              if (remaining.length === 0) {
+                setRecordedDays((current) => Math.max(0, current - 1));
+              }
               mealSheetRef.current?.dismiss();
               setSelectedMeal(null);
               setIsEditingMeal(false);
@@ -714,6 +718,26 @@ export default function HomeScreen() {
     }
     wasProcessingRef.current = isProcessing;
   }, [isProcessing]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== 'android') {
+        return;
+      }
+
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (!selectedMeal) {
+          return false;
+        }
+        mealSheetRef.current?.dismiss();
+        return true;
+      });
+
+      return () => {
+        subscription.remove();
+      };
+    }, [selectedMeal])
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -1074,6 +1098,7 @@ export default function HomeScreen() {
         snapPoints={snapPoints}
         enableDynamicSizing={false}
         enablePanDownToClose
+        bottomInset={insets.bottom}
         onChange={handleSheetChange}
         onDismiss={() => {
           setSelectedMeal(null);
@@ -1085,7 +1110,7 @@ export default function HomeScreen() {
         <BottomSheetScrollView
           contentContainerStyle={[
             styles.sheetScrollContent,
-            { paddingBottom: Math.max(insets.bottom, 20) + 8 },
+            { paddingBottom: 24 },
           ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
